@@ -1,6 +1,8 @@
 package kvekto
 
 import (
+	"context"
+	"log"
 	"sync"
 	"time"
 )
@@ -13,12 +15,51 @@ type Value struct {
 
 type Store struct {
 	m  map[string]Value
+	ex map[string]struct{}
 	mu sync.Mutex
 }
 
 func NewStore() *Store {
-	return &Store{
-		m: make(map[string]Value),
+	st := &Store{
+		m:  make(map[string]Value),
+		ex: make(map[string]struct{}),
+	}
+	return st
+}
+
+func (s *Store) SweepLoop(ctx context.Context) {
+	clock := time.NewTicker(time.Second / 10)
+	defer clock.Stop()
+	log.Println("store sweeper started")
+
+	for {
+		select {
+		case <-ctx.Done():
+			log.Println("store sweeper stopped")
+			return
+		case <-clock.C:
+			s.mu.Lock()
+			var (
+				checked int
+				expired []string
+			)
+			now := time.Now()
+			for key := range s.ex {
+				checked++
+				v := s.m[key]
+				if !v.expiresAt.After(now) {
+					expired = append(expired, key)
+				}
+				if time.Since(now) > 30*time.Millisecond || (checked%20 == 0) && (float64(len(expired))/float64(checked) <= 0.25) {
+					break
+				}
+			}
+			for _, key := range expired {
+				delete(s.m, key)
+				delete(s.ex, key)
+			}
+			s.mu.Unlock()
+		}
 	}
 }
 
@@ -42,6 +83,11 @@ func (s *Store) setLocked(key string, value string, expiresAt time.Time, ttlOn b
 		ttlOn:     ttlOn,
 		expiresAt: expiresAt,
 	}
+	if ttlOn {
+		s.ex[key] = struct{}{}
+	} else {
+		delete(s.ex, key)
+	}
 }
 
 func (s *Store) delLocked(keys []string) int {
@@ -50,6 +96,7 @@ func (s *Store) delLocked(keys []string) int {
 	for _, key := range keys {
 		if v, ok := s.m[key]; ok && (!v.ttlOn || v.expiresAt.After(now)) {
 			delete(s.m, key)
+			delete(s.ex, key)
 			cnt++
 		}
 	}

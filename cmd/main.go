@@ -12,6 +12,8 @@ import (
 func main() {
 	port := 4300
 	store := kvekto.NewStore()
+	ctx := context.Background()
+	go store.SweepLoop(ctx)
 	server := kvekto.NewServer(store)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
