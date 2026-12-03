@@ -10,11 +10,13 @@ type resultType int
 const (
 	resultError resultType = iota
 	resultOk
+	resultNil
 )
 
 var resultTypeToString = [...]string{
 	resultError: "ERR",
 	resultOk:    "OK",
+	resultNil:   "NIL",
 }
 
 func (rt resultType) String() string {
@@ -34,9 +36,6 @@ func (s Server) dispatch(ctx context.Context, frame string) string {
 	if !ok {
 		return format(resultError, "unknown command")
 	}
-	result, ok := handler(ctx, parts[1:])
-	if !ok {
-		return format(resultError, result)
-	}
-	return format(resultOk, result)
+	result, rt := handler(ctx, parts[1:])
+	return format(rt, result)
 }

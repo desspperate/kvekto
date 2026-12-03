@@ -2,7 +2,7 @@ package kvekto
 
 import "context"
 
-type Handler func(ctx context.Context, parts []string) (string, bool)
+type Handler func(ctx context.Context, parts []string) (string, resultType)
 
 type Server struct {
 	store    *Store

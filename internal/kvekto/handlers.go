@@ -7,20 +7,20 @@ import (
 	"time"
 )
 
-func (s *Store) handleGet(_ context.Context, parts []string) (string, bool) {
+func (s *Store) handleGet(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) != 1 {
-		return "you must specify key", false
+		return "you must specify key", resultError
 	}
 	v, ok := s.getV(parts[0])
 	if !ok {
-		return "no key", false
+		return "", resultNil
 	}
-	return v, true
+	return v, resultOk
 }
 
-func (s *Store) handleSet(_ context.Context, parts []string) (string, bool) {
+func (s *Store) handleSet(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) != 2 && len(parts) != 4 {
-		return "you must specify key and value, optionally ttl", false
+		return "you must specify key and value, optionally ttl", resultError
 	}
 	var (
 		key   string
@@ -37,31 +37,31 @@ func (s *Store) handleSet(_ context.Context, parts []string) (string, bool) {
 		case "PX":
 			uom = time.Millisecond
 		default:
-			return "ttl uom flag must be 'EX' or 'PX'", false
+			return "ttl uom flag must be 'EX' or 'PX'", resultError
 		}
 		n, err := strconv.ParseInt(nStr, 10, 64)
 		if err != nil || n <= 0 {
-			return "ttl must be a positive integer", false
+			return "ttl must be a positive integer", resultError
 		}
 		if n > math.MaxInt64/int64(uom) {
-			return "invalid ttl", false
+			return "invalid ttl", resultError
 		}
 		ttl = uom * time.Duration(n)
 	}
 	s.set(key, value, time.Now().Add(ttl), ttl != 0)
-	return "", true
+	return "", resultOk
 }
 
-func (s *Store) handleDel(_ context.Context, parts []string) (string, bool) {
+func (s *Store) handleDel(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) == 0 {
-		return "you must specify at least one key", false
+		return "you must specify at least one key", resultError
 	}
-	return strconv.Itoa(s.del(parts)), true
+	return strconv.Itoa(s.del(parts)), resultOk
 }
 
-func (s *Store) handleExpire(_ context.Context, parts []string) (string, bool) {
+func (s *Store) handleExpire(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) < 2 || len(parts) > 4 {
-		return "you must specify key and seconds, optionally 'NX' OR 'XX' and 'GT' OR 'LT'", false
+		return "you must specify key and seconds, optionally 'NX' OR 'XX' and 'GT' OR 'LT'", resultError
 	}
 	var (
 		key string
@@ -74,10 +74,10 @@ func (s *Store) handleExpire(_ context.Context, parts []string) (string, bool) {
 	key, nStr := parts[0], parts[1]
 	nInt, err := strconv.ParseInt(nStr, 10, 64)
 	if err != nil {
-		return "ttl must be an integer", false
+		return "ttl must be an integer", resultError
 	}
 	if nInt > math.MaxInt64/int64(time.Second) || nInt < math.MinInt64/int64(time.Second) {
-		return "invalid ttl", false
+		return "invalid ttl", resultError
 	}
 	n = time.Duration(nInt) * time.Second
 	flags := parts[2:]
@@ -92,17 +92,17 @@ func (s *Store) handleExpire(_ context.Context, parts []string) (string, bool) {
 		case "LT":
 			lt = true
 		default:
-			return "unknown flag, available flags: 'NX', 'XX', 'GT', 'LT'", false
+			return "unknown flag, available flags: 'NX', 'XX', 'GT', 'LT'", resultError
 		}
 	}
 	if nx && xx {
-		return "you can not use 'NX' and 'XX' at the same time", false
+		return "you can not use 'NX' and 'XX' at the same time", resultError
 	}
 	if lt && gt {
-		return "you can not use 'GT' and 'LT' at the same time", false
+		return "you can not use 'GT' and 'LT' at the same time", resultError
 	}
 	if nx && (gt || lt) {
-		return "you can not use 'NX' AND 'LT'/'GT'", false
+		return "you can not use 'NX' AND 'LT'/'GT'", resultError
 	}
 	now := time.Now()
 	res := "0"
@@ -130,20 +130,20 @@ func (s *Store) handleExpire(_ context.Context, parts []string) (string, bool) {
 		res = "1"
 		s.setLocked(key, v.v, now.Add(n), true)
 	})
-	return res, true
+	return res, resultOk
 }
 
-func (s *Store) handleTtl(_ context.Context, parts []string) (string, bool) {
+func (s *Store) handleTtl(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) != 1 {
-		return "you must specify key", false
+		return "you must specify key", resultError
 	}
 	now := time.Now()
 	v, ok := s.get(parts[0], now)
 	if !ok {
-		return "-2", true
+		return "-2", resultOk
 	}
 	if !v.ttlOn {
-		return "-1", true
+		return "-1", resultOk
 	}
-	return strconv.FormatInt(int64(v.expiresAt.Sub(now).Seconds()), 10), true
+	return strconv.FormatInt(int64(v.expiresAt.Sub(now).Seconds()), 10), resultOk
 }
