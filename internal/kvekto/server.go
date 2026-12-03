@@ -15,7 +15,7 @@ func NewServer(s *Store) Server {
 		"SET":    s.handleSet,
 		"DEL":    s.handleDel,
 		"EXPIRE": s.handleExpire,
-		"TTL":    s.handleTTL,
+		"TTL":    s.handleTtl,
 	}
 
 	return Server{

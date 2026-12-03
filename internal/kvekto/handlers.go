@@ -2,6 +2,7 @@ package kvekto
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"time"
 )
@@ -30,20 +31,24 @@ func (s *Store) handleSet(_ context.Context, parts []string) (string, bool) {
 	if len(parts) == 4 {
 		ex, nStr := parts[2], parts[3]
 		var uom time.Duration
-		if ex == "EX" {
+		switch ex {
+		case "EX":
 			uom = time.Second
-		} else if ex == "PX" {
+		case "PX":
 			uom = time.Millisecond
-		} else {
-			return "ttl flag must be 'EX' or 'PX'", false
+		default:
+			return "ttl uom flag must be 'EX' or 'PX'", false
 		}
-		n, err := strconv.Atoi(nStr)
+		n, err := strconv.ParseInt(nStr, 10, 64)
 		if err != nil || n <= 0 {
-			return "ttl time must be a positive integer", false
+			return "ttl must be a positive integer", false
+		}
+		if n > math.MaxInt64/int64(uom) {
+			return "invalid ttl", false
 		}
 		ttl = uom * time.Duration(n)
 	}
-	s.set(key, value, ttl)
+	s.set(key, value, time.Now().Add(ttl), ttl != 0)
 	return "", true
 }
 
@@ -51,15 +56,84 @@ func (s *Store) handleDel(_ context.Context, parts []string) (string, bool) {
 	if len(parts) == 0 {
 		return "you must specify at least one key", false
 	}
-	deleted := s.del(parts)
-	return strconv.Itoa(deleted), true
+	return strconv.Itoa(s.del(parts)), true
 }
 
-func (s *Store) handleExpire(_ context.Context, _ []string) (string, bool) {
-	return "NOT IMPL", false
+func (s *Store) handleExpire(_ context.Context, parts []string) (string, bool) {
+	if len(parts) < 2 || len(parts) > 4 {
+		return "you must specify key and seconds, optionally 'NX' OR 'XX' and 'GT' OR 'LT'", false
+	}
+	var (
+		key string
+		n   time.Duration
+		nx  bool
+		xx  bool
+		gt  bool
+		lt  bool
+	)
+	key, nStr := parts[0], parts[1]
+	nInt, err := strconv.ParseInt(nStr, 10, 64)
+	if err != nil {
+		return "ttl must be an integer", false
+	}
+	if nInt > math.MaxInt64/int64(time.Second) || nInt < math.MinInt64/int64(time.Second) {
+		return "invalid ttl", false
+	}
+	n = time.Duration(nInt) * time.Second
+	flags := parts[2:]
+	for _, flag := range flags {
+		switch flag {
+		case "NX":
+			nx = true
+		case "XX":
+			xx = true
+		case "GT":
+			gt = true
+		case "LT":
+			lt = true
+		default:
+			return "unknown flag, available flags: 'NX', 'XX', 'GT', 'LT'", false
+		}
+	}
+	if nx && xx {
+		return "you can not use 'NX' and 'XX' at the same time", false
+	}
+	if lt && gt {
+		return "you can not use 'GT' and 'LT' at the same time", false
+	}
+	if nx && (gt || lt) {
+		return "you can not use 'NX' AND 'LT'/'GT'", false
+	}
+	now := time.Now()
+	res := "0"
+	s.underLock(func() {
+		v, ok := s.getLocked(key, now)
+		if !ok {
+			return
+		}
+		if nx && v.ttlOn {
+			return
+		}
+		if xx && !v.ttlOn {
+			return
+		}
+		delta := time.Duration(math.MaxInt64)
+		if v.ttlOn {
+			delta = v.expiresAt.Sub(now)
+		}
+		if gt && n <= delta {
+			return
+		}
+		if lt && n >= delta {
+			return
+		}
+		res = "1"
+		s.setLocked(key, v.v, now.Add(n), true)
+	})
+	return res, true
 }
 
-func (s *Store) handleTTL(_ context.Context, parts []string) (string, bool) {
+func (s *Store) handleTtl(_ context.Context, parts []string) (string, bool) {
 	if len(parts) != 1 {
 		return "you must specify key", false
 	}

@@ -22,10 +22,8 @@ func NewStore() *Store {
 	}
 }
 
-func (s *Store) get(key string, now time.Time) (Value, bool) {
-	s.mu.Lock()
+func (s *Store) getLocked(key string, now time.Time) (Value, bool) {
 	v, ok := s.m[key]
-	s.mu.Unlock()
 	if ok && (!v.ttlOn || v.expiresAt.After(now)) {
 		return v, true
 	}
@@ -33,35 +31,56 @@ func (s *Store) get(key string, now time.Time) (Value, bool) {
 	return zero, false
 }
 
-func (s *Store) getV(key string) (string, bool) {
-	v, ok := s.get(key, time.Now())
+func (s *Store) getVLocked(key string) (string, bool) {
+	v, ok := s.getLocked(key, time.Now())
 	return v.v, ok
 }
 
-func (s *Store) set(key string, value string, ttl time.Duration) {
-	var expiresAt time.Time
-	ttlOn := ttl != 0
-	if ttlOn {
-		expiresAt = time.Now().Add(ttl)
-	}
-	s.mu.Lock()
+func (s *Store) setLocked(key string, value string, expiresAt time.Time, ttlOn bool) {
 	s.m[key] = Value{
 		v:         value,
 		ttlOn:     ttlOn,
 		expiresAt: expiresAt,
 	}
-	s.mu.Unlock()
 }
 
-func (s *Store) del(keys []string) int {
-	s.mu.Lock()
+func (s *Store) delLocked(keys []string) int {
+	now := time.Now()
 	cnt := 0
 	for _, key := range keys {
-		if v, ok := s.m[key]; ok && (!v.ttlOn || v.expiresAt.After(time.Now())) {
+		if v, ok := s.m[key]; ok && (!v.ttlOn || v.expiresAt.After(now)) {
 			delete(s.m, key)
 			cnt++
 		}
 	}
-	s.mu.Unlock()
 	return cnt
+}
+
+func (s *Store) underLock(fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	fn()
+}
+
+func (s *Store) get(key string, now time.Time) (Value, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.getLocked(key, now)
+}
+
+func (s *Store) getV(key string) (string, bool) {
+	v, ok := s.get(key, time.Now())
+	return v.v, ok
+}
+
+func (s *Store) set(key string, value string, expiresAt time.Time, ttlOn bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.setLocked(key, value, expiresAt, ttlOn)
+}
+
+func (s *Store) del(keys []string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.delLocked(keys)
 }
