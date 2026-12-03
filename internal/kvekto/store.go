@@ -22,14 +22,20 @@ func NewStore() *Store {
 	}
 }
 
-func (s *Store) get(key string) (string, bool) {
+func (s *Store) get(key string, now time.Time) (Value, bool) {
 	s.mu.Lock()
 	v, ok := s.m[key]
 	s.mu.Unlock()
-	if ok && (!v.ttlOn || v.expiresAt.After(time.Now())) {
-		return v.v, true
+	if ok && (!v.ttlOn || v.expiresAt.After(now)) {
+		return v, true
 	}
-	return "", false
+	var zero Value
+	return zero, false
+}
+
+func (s *Store) getV(key string) (string, bool) {
+	v, ok := s.get(key, time.Now())
+	return v.v, ok
 }
 
 func (s *Store) set(key string, value string, ttl time.Duration) {

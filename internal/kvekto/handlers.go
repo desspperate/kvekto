@@ -10,7 +10,7 @@ func (s *Store) handleGet(_ context.Context, parts []string) (string, bool) {
 	if len(parts) != 1 {
 		return "you must specify key", false
 	}
-	v, ok := s.get(parts[0])
+	v, ok := s.getV(parts[0])
 	if !ok {
 		return "no key", false
 	}
@@ -56,5 +56,20 @@ func (s *Store) handleDel(_ context.Context, parts []string) (string, bool) {
 }
 
 func (s *Store) handleExpire(_ context.Context, _ []string) (string, bool) {
-	return "NOT IMPLEMENTED", false
+	return "NOT IMPL", false
+}
+
+func (s *Store) handleTTL(_ context.Context, parts []string) (string, bool) {
+	if len(parts) != 1 {
+		return "you must specify key", false
+	}
+	now := time.Now()
+	v, ok := s.get(parts[0], now)
+	if !ok {
+		return "-2", true
+	}
+	if !v.ttlOn {
+		return "-1", true
+	}
+	return strconv.FormatInt(int64(v.expiresAt.Sub(now).Seconds()), 10), true
 }
