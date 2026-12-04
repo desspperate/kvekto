@@ -21,6 +21,7 @@ func NewServer(s *Store) Server {
 		"TTL":     s.handleTtl(time.Second),
 		"PEXPIRE": s.handleExpire(time.Millisecond),
 		"PTTL":    s.handleTtl(time.Millisecond),
+		"PERSIST": s.handlePersist,
 	}
 
 	return Server{

@@ -153,3 +153,23 @@ func (s *Store) handleTtl(uom time.Duration) Handler {
 		return strconv.FormatInt(int64(remaining/uom), 10), resultOk
 	}
 }
+
+func (s *Store) handlePersist(_ context.Context, parts []string) (string, resultType) {
+	if len(parts) != 1 {
+		return "you must specify key", resultError
+	}
+	key := parts[0]
+	result := "0"
+	s.underLock(func() {
+		v, ok := s.getLocked(key, time.Now())
+		if !ok {
+			return
+		}
+		if !v.ttlOn {
+			return
+		}
+		s.setLocked(key, v.v, time.Time{}, false)
+		result = "1"
+	})
+	return result, resultOk
+}
