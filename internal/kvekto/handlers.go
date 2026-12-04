@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -31,7 +32,7 @@ func (s *Store) handleSet(_ context.Context, parts []string) (string, resultType
 	if len(parts) == 4 {
 		ex, nStr := parts[2], parts[3]
 		var uom time.Duration
-		switch ex {
+		switch strings.ToUpper(ex) {
 		case "EX":
 			uom = time.Second
 		case "PX":
@@ -82,7 +83,7 @@ func (s *Store) handleExpire(_ context.Context, parts []string) (string, resultT
 	n = time.Duration(nInt) * time.Second
 	flags := parts[2:]
 	for _, flag := range flags {
-		switch flag {
+		switch strings.ToUpper(flag) {
 		case "NX":
 			nx = true
 		case "XX":
