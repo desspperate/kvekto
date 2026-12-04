@@ -24,6 +24,9 @@ func (rt resultType) String() string {
 }
 
 func format(rt resultType, message string) string {
+	if message == "" {
+		return rt.String()
+	}
 	return rt.String() + " " + message
 }
 
