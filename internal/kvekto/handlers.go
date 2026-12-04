@@ -8,18 +8,18 @@ import (
 	"time"
 )
 
-func (s *Store) handleGet(_ context.Context, parts []string) (string, resultType) {
+func (c *Commands) handleGet(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) != 1 {
 		return "you must specify key", resultError
 	}
-	v, ok := s.getV(parts[0])
+	v, ok := c.store.getV(parts[0])
 	if !ok {
 		return "", resultNil
 	}
 	return v, resultOk
 }
 
-func (s *Store) handleSet(_ context.Context, parts []string) (string, resultType) {
+func (c *Commands) handleSet(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) < 2 || len(parts) > 6 {
 		return "usage: SET key value [NX|XX] [GET] [EX s|PX ms|EXAT ts|PXAT ts|KEEPTTL]", resultError
 	}
@@ -86,10 +86,10 @@ func (s *Store) handleSet(_ context.Context, parts []string) (string, resultType
 		result string
 		rt     = resultOk
 	)
-	s.underLock(func() {
+	c.store.underLock(func() {
 		var forceTTL bool
 		if nx || xx || ttlMode == "KEEPTTL" || get {
-			v, ok := s.getLocked(key, now)
+			v, ok := c.store.getLocked(key, now)
 			if get {
 				if ok {
 					result = v.v
@@ -112,19 +112,19 @@ func (s *Store) handleSet(_ context.Context, parts []string) (string, resultType
 				forceTTL = v.ttlOn
 			}
 		}
-		s.setLocked(key, value, expiresAt, (ttlMode != "" && ttlMode != "KEEPTTL") || forceTTL)
+		c.store.setLocked(key, value, expiresAt, (ttlMode != "" && ttlMode != "KEEPTTL") || forceTTL)
 	})
 	return result, rt
 }
 
-func (s *Store) handleDel(_ context.Context, parts []string) (string, resultType) {
+func (c *Commands) handleDel(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) == 0 {
 		return "you must specify at least one key", resultError
 	}
-	return strconv.Itoa(s.del(parts)), resultOk
+	return strconv.Itoa(c.store.del(parts)), resultOk
 }
 
-func (s *Store) handleExpire(uom time.Duration) Handler {
+func (c *Commands) handleExpire(uom time.Duration) Handler {
 	return func(ctx context.Context, parts []string) (string, resultType) {
 		if len(parts) < 2 || len(parts) > 4 {
 			return "you must specify key and seconds, optionally 'NX' OR 'XX' and 'GT' OR 'LT'", resultError
@@ -169,8 +169,8 @@ func (s *Store) handleExpire(uom time.Duration) Handler {
 		}
 		now := time.Now()
 		res := "0"
-		s.underLock(func() {
-			v, ok := s.getLocked(key, now)
+		c.store.underLock(func() {
+			v, ok := c.store.getLocked(key, now)
 			if !ok {
 				return
 			}
@@ -191,19 +191,19 @@ func (s *Store) handleExpire(uom time.Duration) Handler {
 				return
 			}
 			res = "1"
-			s.setLocked(key, v.v, now.Add(n), true)
+			c.store.setLocked(key, v.v, now.Add(n), true)
 		})
 		return res, resultOk
 	}
 }
 
-func (s *Store) handleTtl(uom time.Duration) Handler {
+func (c *Commands) handleTtl(uom time.Duration) Handler {
 	return func(_ context.Context, parts []string) (string, resultType) {
 		if len(parts) != 1 {
 			return "you must specify key", resultError
 		}
 		now := time.Now()
-		v, ok := s.get(parts[0], now)
+		v, ok := c.store.get(parts[0], now)
 		if !ok {
 			return "-2", resultOk
 		}
@@ -215,21 +215,21 @@ func (s *Store) handleTtl(uom time.Duration) Handler {
 	}
 }
 
-func (s *Store) handlePersist(_ context.Context, parts []string) (string, resultType) {
+func (c *Commands) handlePersist(_ context.Context, parts []string) (string, resultType) {
 	if len(parts) != 1 {
 		return "you must specify key", resultError
 	}
 	key := parts[0]
 	result := "0"
-	s.underLock(func() {
-		v, ok := s.getLocked(key, time.Now())
+	c.store.underLock(func() {
+		v, ok := c.store.getLocked(key, time.Now())
 		if !ok {
 			return
 		}
 		if !v.ttlOn {
 			return
 		}
-		s.setLocked(key, v.v, time.Time{}, false)
+		c.store.setLocked(key, v.v, time.Time{}, false)
 		result = "1"
 	})
 	return result, resultOk

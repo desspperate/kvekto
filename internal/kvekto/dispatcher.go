@@ -35,7 +35,7 @@ func (s Server) dispatch(ctx context.Context, frame string) string {
 	if len(parts) == 0 {
 		return format(resultError, "no command")
 	}
-	handler, ok := s.handlers[strings.ToUpper(parts[0])]
+	handler, ok := s.cmds.lookup(strings.ToUpper(parts[0]))
 	if !ok {
 		return format(resultError, "unknown command")
 	}

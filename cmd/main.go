@@ -23,7 +23,8 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	wg.Go(func() { store.SweepLoop(ctx) })
-	server := kvekto.NewServer(store)
+	commands := kvekto.NewCommands(store)
+	server := kvekto.NewServer(commands)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", *port))
 	if err != nil {
