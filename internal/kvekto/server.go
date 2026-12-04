@@ -1,6 +1,9 @@
 package kvekto
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type Handler func(ctx context.Context, parts []string) (string, resultType)
 
@@ -11,11 +14,13 @@ type Server struct {
 
 func NewServer(s *Store) Server {
 	var hs = map[string]Handler{
-		"GET":    s.handleGet,
-		"SET":    s.handleSet,
-		"DEL":    s.handleDel,
-		"EXPIRE": s.handleExpire,
-		"TTL":    s.handleTtl,
+		"GET":     s.handleGet,
+		"SET":     s.handleSet,
+		"DEL":     s.handleDel,
+		"EXPIRE":  s.handleExpire(time.Second),
+		"TTL":     s.handleTtl(time.Second),
+		"PEXPIRE": s.handleExpire(time.Millisecond),
+		"PTTL":    s.handleTtl(time.Millisecond),
 	}
 
 	return Server{
