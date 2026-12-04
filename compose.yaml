@@ -1,0 +1,7 @@
+services:
+  kvekto:
+    build: .
+    container_name: "kvekto"
+    ports:
+      - "1030:1030"
+    restart: unless-stopped
