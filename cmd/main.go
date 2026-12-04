@@ -2,37 +2,50 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"net"
+	"os"
+	"os/signal"
+	"sync"
+	"syscall"
 
 	"github.com/desspperate/kvekto/internal/kvekto"
 )
 
 func main() {
+	var wg sync.WaitGroup
 	port := 4300
 	store := kvekto.NewStore()
-	ctx := context.Background()
-	go store.SweepLoop(ctx)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	wg.Go(func() { store.SweepLoop(ctx) })
 	server := kvekto.NewServer(store)
 
 	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", port))
 	if err != nil {
 		log.Fatalf("can not start listen: %v", err)
 	}
-	defer func(ln net.Listener) {
+	context.AfterFunc(ctx, func() {
 		err := ln.Close()
 		if err != nil {
 			log.Printf("can not close ln: %v", err)
 		}
-	}(ln)
+	})
 	log.Printf("kvekto is listening on port %d", port)
 	for {
 		conn, err := ln.Accept()
+		if errors.Is(err, net.ErrClosed) {
+			log.Println("server stop listening")
+			break
+		}
 		if err != nil {
 			log.Printf("can not accept connection: %v", err)
 			continue
 		}
-		go server.HandleConn(context.Background(), conn)
+		wg.Go(func() { server.HandleConn(ctx, conn) })
 	}
+	wg.Wait()
+	log.Println("server gracefully shut down")
 }

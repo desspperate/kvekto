@@ -5,15 +5,25 @@ import (
 	"context"
 	"log"
 	"net"
+	"time"
 )
 
 func (s Server) HandleConn(ctx context.Context, conn net.Conn) {
 	defer func() {
 		err := conn.Close()
 		if err != nil {
-			log.Printf("can not close conn: %v", err)
+			log.Printf("can not close connection: %v", err)
 		}
 	}()
+
+	stop := context.AfterFunc(ctx, func() {
+		err := conn.SetReadDeadline(time.Now())
+		if err != nil {
+			log.Printf("can not stop reading: %v", err)
+			return
+		}
+	})
+	defer stop()
 
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
