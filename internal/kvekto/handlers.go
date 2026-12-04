@@ -20,37 +20,101 @@ func (s *Store) handleGet(_ context.Context, parts []string) (string, resultType
 }
 
 func (s *Store) handleSet(_ context.Context, parts []string) (string, resultType) {
-	if len(parts) != 2 && len(parts) != 4 {
-		return "you must specify key and value, optionally ttl", resultError
+	if len(parts) < 2 || len(parts) > 6 {
+		return "usage: SET key value [NX|XX] [GET] [EX s|PX ms|EXAT ts|PXAT ts|KEEPTTL]", resultError
+	}
+	key, value := parts[0], parts[1]
+	var (
+		nx        bool
+		xx        bool
+		ttlMode   string
+		get       bool
+		expiresAt time.Time
+	)
+	now := time.Now()
+	flags := parts[2:]
+	for i := 0; i < len(flags); i++ {
+		flag := strings.ToUpper(flags[i])
+		switch flag {
+		case "NX":
+			nx = true
+		case "XX":
+			xx = true
+		case "GET":
+			get = true
+		case "EX", "PX", "EXAT", "PXAT", "KEEPTTL":
+			if ttlMode != "" {
+				return "'EX', 'PX', 'EXAT', 'PXAT', 'KEEPTTL' are mutually exclusive", resultError
+			}
+			ttlMode = flag
+			if ttlMode != "KEEPTTL" {
+				if i+1 >= len(flags) {
+					return "you must specify time if you use ttl option", resultError
+				}
+				i++
+				nStr := flags[i]
+				n, err := strconv.ParseInt(nStr, 10, 64)
+				if err != nil || n <= 0 {
+					return "time must be a positive integer", resultError
+				}
+				switch ttlMode {
+				case "EX":
+					if n > math.MaxInt64/int64(time.Second) {
+						return "invalid time", resultError
+					}
+					expiresAt = now.Add(time.Duration(n) * time.Second)
+				case "PX":
+					if n > math.MaxInt64/int64(time.Millisecond) {
+						return "invalid time", resultError
+					}
+					expiresAt = now.Add(time.Duration(n) * time.Millisecond)
+				case "EXAT":
+					expiresAt = time.Unix(n, 0)
+				case "PXAT":
+					expiresAt = time.UnixMilli(n)
+				}
+			}
+		default:
+			return "unknown flag, available flags: [NX|XX] [GET] [EX s|PX ms|EXAT ts|PXAT ts|KEEPTTL]", resultError
+		}
+
+	}
+	if nx && xx {
+		return "'NX' with 'XX' are mutually exclusive", resultError
 	}
 	var (
-		key   string
-		value string
-		ttl   time.Duration
+		result string
+		rt     = resultOk
 	)
-	key, value = parts[0], parts[1]
-	if len(parts) == 4 {
-		ex, nStr := parts[2], parts[3]
-		var uom time.Duration
-		switch strings.ToUpper(ex) {
-		case "EX":
-			uom = time.Second
-		case "PX":
-			uom = time.Millisecond
-		default:
-			return "ttl uom flag must be 'EX' or 'PX'", resultError
+	s.underLock(func() {
+		var forceTTL bool
+		if nx || xx || ttlMode == "KEEPTTL" || get {
+			v, ok := s.getLocked(key, now)
+			if get {
+				if ok {
+					result = v.v
+				} else {
+					rt = resultNil
+				}
+			}
+			if nx && ok {
+				if !get {
+					rt = resultNil
+				}
+				return
+			}
+			if xx && !ok {
+				rt = resultNil
+				return
+			}
+			if ok && ttlMode == "KEEPTTL" {
+				expiresAt = v.expiresAt
+				forceTTL = v.ttlOn
+			}
 		}
-		n, err := strconv.ParseInt(nStr, 10, 64)
-		if err != nil || n <= 0 {
-			return "ttl must be a positive integer", resultError
-		}
-		if n > math.MaxInt64/int64(uom) {
-			return "invalid ttl", resultError
-		}
-		ttl = uom * time.Duration(n)
-	}
-	s.set(key, value, time.Now().Add(ttl), ttl != 0)
-	return "", resultOk
+		s.setLocked(key, value, expiresAt, (ttlMode != "" && ttlMode != "KEEPTTL") || forceTTL)
+	})
+	return result, rt
 }
 
 func (s *Store) handleDel(_ context.Context, parts []string) (string, resultType) {
@@ -66,12 +130,10 @@ func (s *Store) handleExpire(uom time.Duration) Handler {
 			return "you must specify key and seconds, optionally 'NX' OR 'XX' and 'GT' OR 'LT'", resultError
 		}
 		var (
-			key string
-			n   time.Duration
-			nx  bool
-			xx  bool
-			gt  bool
-			lt  bool
+			nx bool
+			xx bool
+			gt bool
+			lt bool
 		)
 		key, nStr := parts[0], parts[1]
 		nInt, err := strconv.ParseInt(nStr, 10, 64)
@@ -81,9 +143,8 @@ func (s *Store) handleExpire(uom time.Duration) Handler {
 		if nInt > math.MaxInt64/int64(uom) || nInt < math.MinInt64/int64(uom) {
 			return "invalid ttl", resultError
 		}
-		n = time.Duration(nInt) * uom
-		flags := parts[2:]
-		for _, flag := range flags {
+		n := time.Duration(nInt) * uom
+		for _, flag := range parts[2:] {
 			switch strings.ToUpper(flag) {
 			case "NX":
 				nx = true
@@ -98,13 +159,13 @@ func (s *Store) handleExpire(uom time.Duration) Handler {
 			}
 		}
 		if nx && xx {
-			return "you can not use 'NX' and 'XX' at the same time", resultError
+			return "'NX' with 'XX' are mutually exclusive", resultError
 		}
 		if lt && gt {
-			return "you can not use 'GT' and 'LT' at the same time", resultError
+			return "'GT' with 'LT' are mutually exclusive", resultError
 		}
 		if nx && (gt || lt) {
-			return "you can not use 'NX' AND 'LT'/'GT'", resultError
+			return "'NX' with 'LT' or 'GT' is mutually exclusive", resultError
 		}
 		now := time.Now()
 		res := "0"
